@@ -3,7 +3,7 @@
 name: zorofin-companion
 services:
   zorofin-companion:
-    image: ghcr.io/zoraz01/zorofin-companion:0.3.0
+    image: ghcr.io/zoraz01/zorofin-companion:0.4.0
     container_name: zorofin-companion
     restart: unless-stopped
     network_mode: bridge
@@ -76,7 +76,7 @@ x-casaos:
     en_US: Zorofin Companion
   index: /health
   port_map: "9310"
-  version: "0.3.0"
+  version: "0.4.0"
   website: https://zorofin.app/
   repo: https://github.com/Zoraz01/zorofin-companion
   support: https://github.com/Zoraz01/zorofin-companion/issues

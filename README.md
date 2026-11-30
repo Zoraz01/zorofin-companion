@@ -1,6 +1,8 @@
 # Zorofin companion
 
-Status: **early (v0.3.0)**, see [CHANGELOG.md](CHANGELOG.md). Modules shipping: `notifications`, `liveTvGuide`, `liveTvSource`, `liveTvStreams`, `sportsEvents`, `recommendations`, `pickTogether`, `webUi`. Image: `ghcr.io/zoraz01/zorofin-companion:latest` (or pin `:0.3.0`).
+![Zorofin web Live TV with live scores from the companion](https://zorofin.app/assets/screens/web-livetv-scores.webp)
+
+Status: **early (v0.4.0)**, see [CHANGELOG.md](CHANGELOG.md). Modules shipping: `notifications`, `liveTvGuide`, `liveTvSource`, `liveTvStreams`, `sportsEvents`, `recommendations`, `pickTogether`, `webUi`. Image: `ghcr.io/zoraz01/zorofin-companion:latest` (or pin `:0.4.0`).
 
 License: AGPL-3.0-only (see [LICENSE](LICENSE)); bundled third-party files are
 listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). "Zorofin" and the
@@ -33,6 +35,11 @@ the modules that benefit from isolation:
 in the plugin repository. It covers the plugin and the companion together:
 installing, every Dashboard tab, how they connect, replacing other Jellyfin
 plugins, and troubleshooting. This README is the technical reference.
+
+**Using an AI assistant?** Point it at
+[zorofin.app/ai-setup.txt](https://zorofin.app/ai-setup.txt), a setup guide
+written for assistants. The one-line prompt is at
+[zorofin.app/ai-setup](https://zorofin.app/ai-setup).
 
 A Zorofin server works without the companion. Apps only see a companion module
 when the plugin's capability manifest lists it.
@@ -132,6 +139,37 @@ To hard-cap it, give the container a limit (`mem_limit: 512m` in Compose or
 `docker run --memory 512m`). Keep it well above the peak the bench reports
 for your guide size.
 
+## Doctor
+
+`doctor` looks at a server from the outside and prints, as JSON, how far its
+Zorofin setup has got and what to do next. It only sends GET requests. Setup
+scripts and AI assistants use it to find the starting point
+([zorofin.app/ai-setup.txt](https://zorofin.app/ai-setup.txt)).
+
+```sh
+# next to Jellyfin, without installing anything
+docker run --rm --network host ghcr.io/zoraz01/zorofin-companion doctor --jellyfin http://localhost:8096
+# inside a running companion (uses the addresses in its environment)
+docker exec zorofin-companion node src/doctor.js
+# from a checkout
+node src/doctor.js --jellyfin http://localhost:8096 --companion http://localhost:9310 --seerr http://localhost:5055
+```
+
+| Field | Meaning |
+| --- | --- |
+| `phase` | `no-jellyfin`, `jellyfin-too-old`, `install-plugin`, `run-companion`, `connect`, `enable-features`, `check-dashboard` (installed, but details need an API key) or `done` |
+| `next` | The next step in words |
+| `jellyfin`, `plugin`, `companion`, `seerr` | What answered, and versions. The plugin counts as installed when `/Zorofin/Capabilities` answers 401 instead of 404 |
+| `radarr`, `sonarr` | Whether each answered `/ping` (no key needed). `--radarr <url>` and `--sonarr <url>` when they are not on the usual ports |
+| `plugin.features` | Features that are on (needs an API key) |
+| `fit` | With an API key: `adds` (what Zorofin would add to this server and why), `limits` (where it would add little or what is missing) and the `facts` behind them: accounts, Live TV channels, Seerr, Radarr, Sonarr, installed plugins, client apps in use |
+
+Set `JELLYFIN_API_KEY` (Dashboard → API Keys) for `plugin.features` and `fit`;
+inside the companion `ZOROFIN_JELLYFIN_API_KEY` (or `_FILE`) from its environment is used. The key is
+sent only to Jellyfin. Defaults: Jellyfin `http://localhost:8096`, companion
+`http://localhost:9310`, Seerr `http://localhost:5055`, Radarr
+`http://localhost:7878`, Sonarr `http://localhost:8989`.
+
 ## Install on a NAS (Unraid, TrueNAS, CasaOS)
 
 Templates and step-by-step instructions are in [deploy/README.md](deploy/README.md).
@@ -200,7 +238,7 @@ ZOROFIN_COMPANION_IMAGE=ghcr.io/zoraz01/zorofin-companion:latest
 ZOROFIN_COMPANION_PULL=always
 ```
 
-Pin a version (`:0.3.0`) on servers you don't want updated by surprise, and
+Pin a version (`:0.4.0`) on servers you don't want updated by surprise, and
 roll back by setting the previous version. The package is public (owner
 decision, November 6, 2026), so no login is needed to pull. The image's
 source label points at the public Zoraz01/zorofin-companion repository, but a
@@ -618,13 +656,29 @@ server already go to Home's "Recommended for you" instead. If the AI call fails
 or its reply has no usable picks, the feed uses the standard ranking. The feed
 reports `ranking: "ai"` or `"standard"`.
 
+The AI is told to skip the obvious "greatest of all time" canon and shows that
+fit everyone, and to make at least half its picks from the last three calendar
+years (it is given today's date). Separately, recent releases in the viewer's
+top genres (Seerr's TMDB discover, this year and the two before) fill every
+third slot that isn't already recent. Beyond the first six, the row rotates
+daily through the stored spares. Clients get no `reason` field.
+
+The same call also picks for **Home**. The AI gets up to 1,500 unwatched
+library titles (best genre fit first), each behind a short handle such as
+`L12`, and answers with up to 20 `fromLibrary` handles, plus up to
+two `themes` it names itself ("Slow-burn crime mysteries") of 6 to 15 handles
+each. Handles map back only to titles the companion offered, so the AI cannot
+point Home at anything else. AI library picks lead "Recommended for you" in the
+AI's order; themes with at least four unwatched titles become their own rows.
+
 **Home picks** (`GET library`). For the plugin's "Recommended for you" and
 "Because you watched" rows: TMDB's recommendations for the viewer's six
 strongest recent titles, kept only when they are on the server, visible to the
 viewer and unwatched. A seed with fewer than six such matches is topped up from
 library titles that share its director or at least two cast members, then from
 titles sharing its genres, with release year breaking close calls. Answers
-`{ schemaVersion, state, forYou: [itemId], because: [{ seedItemId, seedName, itemIds }] }`.
+`{ schemaVersion, state, forYou: [itemId], because: [{ seedItemId, seedName, itemIds }], themes: [{ title, itemIds }] }`.
+`themes` is empty without AI picks. Home cards carry no reasons (owner's call, Nov 25, 2026).
 The plugin uses a row only when it has at least four unwatched picks, and
 otherwise keeps its own genre-based rows, so servers without the companion
 look the same as before.
@@ -647,7 +701,8 @@ and watch history.
 | `ZOROFIN_RECOMMENDATIONS_AI_URL` | Custom endpoint, e.g. OpenRouter or a local Ollama `http://ollama:11434/v1/chat/completions` |
 
 Titles, years, genres and episode counts go to the chosen AI service, with the
-titles already on the server (no names, emails or Jellyfin ids).
+titles already on the server (no names, emails or Jellyfin ids; library titles
+carry only the companion's own short handles).
 
 Needs `ZOROFIN_SEERR_URL`, `ZOROFIN_SEERR_API_KEY`, `ZOROFIN_JELLYFIN_URL` and
 `ZOROFIN_JELLYFIN_API_KEY`.

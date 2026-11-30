@@ -10,6 +10,15 @@
 # it creates one in the data folder on first start and prints it once, so a
 # one-click install works; paste it into the Zorofin plugin's Companion secret.
 set -eu
+
+# "doctor" reports how far a server's Zorofin setup has got (src/doctor.js).
+# It is read-only and needs no data folder or secret:
+#   docker run --rm --network host <image> doctor --jellyfin http://localhost:8096
+if [ "${1:-}" = doctor ]; then
+  shift
+  exec node src/doctor.js "$@"
+fi
+
 data=${ZOROFIN_DATA_DIR:-/data}
 mkdir -p "$data" 2>/dev/null || true
 

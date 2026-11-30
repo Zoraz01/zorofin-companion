@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { createRecommendations, buildSignals, franchise, parseAiPicks, rank, recordGroupSwipe, settingsFrom } = require('../src/modules/recommendations');
+const { createRecommendations, buildSignals, franchise, parseAiLibrary, parseAiPicks, rank, recordGroupSwipe, settingsFrom } = require('../src/modules/recommendations');
 
 const VIEWER = '4f1c2d3e4a5b6c7d8e9f0a1b2c3d4e5f';
 const TODAY = '2026-10-29';
@@ -29,7 +29,7 @@ function show(id, overrides = {}) {
 }
 
 function harness({ played = [watched(1), watched(2), watched(3)], favorites = [], seerrUsers = [{ id: 7, jellyfinUserId: VIEWER }], requests = [], catalog = {},
-  episodes = [], series = [], recommendations = null, discover = null, library = [], people = [], genreRows = [], search = null } = {}) {
+  episodes = [], series = [], recommendations = null, discover = null, library = [], people = [], genreRows = [], search = null, recent = null, now = null } = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zorofin-recs-'));
   const calls = [], jellyfinWrites = [];
   const requestJson = async (url, options = {}) => {
@@ -52,6 +52,11 @@ function harness({ played = [watched(1), watched(2), watched(3)], favorites = []
     if (target.pathname === '/api/v1/search') {
       return { status: 200, body: { results: search ? search(new URLSearchParams(target.search).get('query')) : [] } };
     }
+    const released = target.searchParams.get('primaryReleaseDateGte') || target.searchParams.get('firstAirDateGte');
+    if (released) {
+      const type = target.pathname.endsWith('/tv') ? 'tv' : 'movie';
+      return { status: 200, body: { results: recent ? recent(type, released, target.searchParams.get('genre')) : [] } };
+    }
     if (target.pathname === '/api/v1/discover/movies') {
       const genre = Number(target.searchParams.get('genre'));
       return { status: 200, body: { results: discover ? discover(genre) : Array.from({ length: 15 }, (_, index) => movie(7000 + index, { genreIds: String(genre).split(',').map(Number) })) } };
@@ -71,7 +76,7 @@ function harness({ played = [watched(1), watched(2), watched(3)], favorites = []
   };
   const module = createRecommendations(
     { dataDir, jellyfinUrl: 'http://jellyfin.test/', jellyfinApiKey: 'k' },
-    { settings: { seerrUrl: 'http://seerr.test/', seerrApiKey: 's' }, requestJson, now: () => Date.parse(`${TODAY}T12:00:00Z`), log: process.env.RECS_LOG ? console.log : () => {} },
+    { settings: { seerrUrl: 'http://seerr.test/', seerrApiKey: 's' }, requestJson, now: now || (() => Date.parse(`${TODAY}T12:00:00Z`)), log: process.env.RECS_LOG ? console.log : () => {} },
   );
   const call = (method, route, body, query = '') => module.handle({ method, segments: route.split('/'), body, query: new URLSearchParams(query), viewer: { id: VIEWER, admin: false } });
   return { module, calls, call, requestJson, dataDir, jellyfinWrites };
@@ -186,7 +191,7 @@ test('show watchers qualify, get movies by default and shows only when the app a
   assert.ok(both.some(item => item.mediaType === 'tv') && both.some(item => item.mediaType === 'movie'));
   assert.equal(both.some(item => item.mediaType === 'tv' && [11, 12, 13].includes(item.tmdbId)), false, 'watched shows are not suggested');
   const tvPick = both.find(item => item.mediaType === 'tv');
-  assert.match(tvPick.reason, /^Because you watched Watched show/);
+  assert.equal(Object.hasOwn(tvPick, 'reason'), false, 'clients get no reasons');
   const after = await h.call('POST', 'feedback', { tmdbId: tvPick.tmdbId, mediaType: 'tv', action: 'not_interested' }, 'types=movie,tv');
   assert.equal(after.body.items.some(item => item.mediaType === 'tv' && item.tmdbId === tvPick.tmdbId), false);
 });
@@ -258,7 +263,7 @@ test('AI picks lead the request row, each verified in Seerr (Anthropic)', async 
   assert.equal(feed.ranking, 'ai');
   const movies = feed.items.filter(item => item.mediaType === 'movie');
   assert.equal(movies[0].tmdbId, 8001);
-  assert.equal(movies[0].reason, 'Fits Movie 1');
+  assert.equal(Object.hasOwn(movies[0], 'reason'), false, 'clients get no reasons');
   const ids = feed.items.map(item => item.tmdbId);
   for (const dropped of [8002, 8003, 2]) assert.equal(ids.includes(dropped), false, `drops ${dropped}`);
   assert.ok(feed.items.some(item => item.mediaType === 'tv' && item.tmdbId === 8100));
@@ -266,9 +271,13 @@ test('AI picks lead the request row, each verified in Seerr (Anthropic)', async 
   const body = h.sent[0].options.body;
   assert.equal(h.sent[0].options.headers['x-api-key'], 'sk-test');
   assert.match(body.system, /untrusted data/);
+  assert.match(body.system, /obvious canon/);
+  assert.match(body.system, /At least half/);
+  assert.equal(JSON.parse(body.messages[0].content).today, TODAY);
   assert.equal(Object.hasOwn(body, 'temperature'), false, 'modern Claude rejects sampling parameters');
   const history = JSON.parse(body.messages[0].content);
-  assert.deepEqual(history.alreadyOnServer, ['On Server (2012)']);
+  assert.deepEqual(history.unwatchedOnServer, ['L1 On Server (2012) movie []'], 'unwatched library titles are offered by handle');
+  assert.deepEqual(history.alreadyOnServer, []);
   assert.ok(!JSON.stringify(history).includes(VIEWER), 'no viewer ids go to the AI');
   const library = (await h.call('GET', 'library')).body;
   assert.ok(library.forYou.includes('e'.repeat(32)), 'an AI pick already on the server goes to Home');
@@ -411,4 +420,122 @@ test('Catch Up taste validates current viewer access and stores show preferences
   assert.deepEqual(h.jellyfinWrites, []);
   const other = await h.module.handle({ method: 'POST', segments: ['taste'], body: { itemId, action: 'like' }, viewer: { id: 'b'.repeat(32) } });
   assert.equal(other.status, 404);
+});
+
+test('parseAiLibrary maps only offered handles, drops repeats, and needs four titles per theme', () => {
+  const handles = new Map([['L1', 'a'.repeat(32)], ['L2', 'b'.repeat(32)], ['L3', 'c'.repeat(32)], ['L4', 'd'.repeat(32)], ['L5', 'e'.repeat(32)]]);
+  const reply = JSON.stringify({
+    fromLibrary: ['L2', 'l2', 'L99', { id: 'L1', reason: 'ignored' }],
+    themes: [
+      { title: 'Slow-burn crime mysteries', ids: ['L1', 'L2', 'L3', 'L4', 'L4', 'L77'] },
+      { title: 'Too short', ids: ['L1', 'L2', 'L3'] },
+      { title: 'Because you watched Heat', ids: ['L1', 'L2', 'L3', 'L5'] },
+      { title: '', ids: ['L1', 'L2', 'L3', 'L5'] },
+    ],
+  });
+  assert.deepEqual(parseAiLibrary(`Here: ${reply}`, handles), {
+    picks: [{ itemId: 'b'.repeat(32) }, { itemId: 'a'.repeat(32) }],
+    themes: [{ title: 'Slow-burn crime mysteries', itemIds: ['a', 'b', 'c', 'd'].map(n => n.repeat(32)) }],
+  });
+  assert.deepEqual(parseAiLibrary('nope', handles), { picks: [], themes: [] });
+});
+
+function libraryAiHarness(reply, options = {}) {
+  const lib = (n, tmdb, extra = {}) => ({ Id: n.repeat(32), Type: 'Movie', Name: `Library ${n}`, ProductionYear: 2010, Genres: ['Drama'],
+    ProviderIds: { Tmdb: String(tmdb) }, UserData: { Played: false }, ...extra });
+  const library = [
+    lib('1', 1, { UserData: { Played: true } }), lib('2', 2, { UserData: { Played: true } }), lib('3', 3, { UserData: { Played: true } }),
+    lib('a', 500), lib('b', 101), lib('c', 4001), lib('d', 4002), lib('f', 4003), lib('6', 4004), lib('7', 4005, { Genres: ['Horror'] }),
+  ];
+  const sent = [];
+  let played = new Set();
+  const base = harness({ library, search: query => SEARCH[query] || [] });
+  const requestJson = async (url, opts = {}) => {
+    const target = new URL(String(url));
+    if (target.host === 'ai.test') { sent.push(opts.body); return { status: 200, body: { content: [{ type: 'text', text: JSON.stringify(reply(JSON.parse(opts.body.messages[0].content))) }] } }; }
+    const response = await base.requestJson(url, opts);
+    if (target.searchParams.get('Limit') === '20000') {
+      return { ...response, body: { Items: response.body.Items.map(item => (played.has(item.Id) ? { ...item, UserData: { Played: true } } : item)) } };
+    }
+    return response;
+  };
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zorofin-recs-ailib-'));
+  const module = createRecommendations(
+    { dataDir, jellyfinUrl: 'http://jellyfin.test/', jellyfinApiKey: 'k' },
+    { settings: { seerrUrl: 'http://seerr.test/', seerrApiKey: 's', ai: { provider: 'anthropic', apiKey: 'sk', url: 'http://ai.test/v1', model: 'm' } },
+      requestJson, now: options.now || (() => Date.parse(`${TODAY}T12:00:00Z`)), log: () => {} },
+  );
+  return { module, sent, markPlayed: id => played.add(id),
+    call: (route, body) => module.handle({ method: body ? 'POST' : 'GET', segments: route.split('/'), body, query: new URLSearchParams(''), viewer: { id: VIEWER, admin: false } }) };
+}
+
+// The AI answers with handles from the list it was given; find one by title.
+const handleFor = (history, name) => history.unwatchedOnServer.find(line => line.includes(name)).split(' ')[0];
+
+test('AI library picks lead Home, AI themes become new rows, and Home gets no reasons', async () => {
+  const h = libraryAiHarness(history => ({
+    ...AI_REPLY,
+    fromLibrary: [handleFor(history, 'Library f'), 'L999'],
+    themes: [{ title: 'Quiet character dramas', ids: ['Library c', 'Library d', 'Library f', 'Library 6', 'Library 7'].map(name => handleFor(history, name)) }],
+  }));
+  await h.module.refresh(VIEWER);
+  const history = JSON.parse(h.sent[0].messages[0].content);
+  assert.ok(!history.unwatchedOnServer.some(line => line.includes('Library 1')), 'watched titles are never offered');
+  assert.match(h.sent[0].system, /unwatchedOnServer/);
+  const body = (await h.call('library')).body;
+  assert.equal(body.forYou[0], 'f'.repeat(32), 'the AI pick leads, ahead of TMDB agreement');
+  assert.deepEqual(body.themes, [{ title: 'Quiet character dramas', itemIds: ['c', 'd', 'f', '6', '7'].map(n => n.repeat(32)) }]);
+  assert.equal(Object.hasOwn(body, 'reasons'), false);
+});
+
+test('cached AI library picks drop titles watched since, and themes that fall under four', async () => {
+  let clock = Date.parse(`${TODAY}T12:00:00Z`);
+  const h = libraryAiHarness(history => ({
+    ...AI_REPLY,
+    fromLibrary: [handleFor(history, 'Library f')],
+    themes: [{ title: 'Four titles', ids: ['Library c', 'Library d', 'Library f', 'Library 6'].map(name => handleFor(history, name)) }],
+  }), { now: () => clock });
+  await h.module.refresh(VIEWER);
+  assert.equal((await h.call('library')).body.themes.length, 1);
+  h.markPlayed('f'.repeat(32));
+  await h.call('feedback', { tmdbId: 8001, action: 'not_interested' }); // taste changed, so Home picks are rebuilt
+  clock += 7 * 60 * 60 * 1000;
+  await h.module.refresh(VIEWER);
+  assert.equal(h.sent.length, 1, 'the AI is not asked again the same day');
+  const body = (await h.call('library')).body;
+  assert.equal(body.forYou.includes('f'.repeat(32)), false);
+  assert.deepEqual(body.themes, [], 'three titles left is too few for a row');
+});
+
+test('an AI reply with only library picks still counts', async () => {
+  const h = libraryAiHarness(history => ({ fromLibrary: [handleFor(history, 'Library 7')] }));
+  await h.module.refresh(VIEWER);
+  const body = (await h.call('library')).body;
+  assert.equal(body.forYou[0], '7'.repeat(32));
+  assert.equal((await h.call('feed')).body.ranking, 'standard', 'no AI request picks, so the request row keeps the standard order');
+});
+
+test('recent releases that fit are woven into every third request slot', async () => {
+  const fresh = Array.from({ length: 6 }, (_, n) => movie(9500 + n, { releaseDate: '2025-06-01', voteCount: 400, voteAverage: 7.4 }));
+  const h = harness({ recent: (type, from) => {
+    assert.equal(from, '2024-01-01', 'recent means this year and the two before');
+    return type === 'movie' ? [...fresh, movie(9599, { releaseDate: '2025-01-01', mediaInfo: { status: 5 } })] : [];
+  } });
+  await h.module.refresh(VIEWER);
+  const movies = (await h.call('GET', 'feed')).body.items;
+  const newer = movies.map((item, n) => [n, item.tmdbId]).filter(([, id]) => id >= 9500).map(([n]) => n);
+  assert.deepEqual(newer.slice(0, 2), [2, 5], 'slots 3 and 6 (the rest of the row rotates daily)');
+  assert.ok(newer.length >= 3, 'recent releases spread through the row');
+  assert.equal(movies.some(item => item.tmdbId === 9599), false, 'titles already on the server are skipped');
+});
+
+test('beyond the top six, the request row turns over each day', async () => {
+  let clock = Date.parse(`${TODAY}T12:00:00Z`);
+  const h = harness({ now: () => clock });
+  await h.module.refresh(VIEWER);
+  const today = (await h.call('GET', 'feed')).body.items.map(item => item.tmdbId);
+  clock += 24 * 60 * 60 * 1000;
+  const tomorrow = (await h.call('GET', 'feed')).body.items.map(item => item.tmdbId);
+  assert.deepEqual(tomorrow.slice(0, 6), today.slice(0, 6));
+  assert.notDeepEqual(tomorrow.slice(6), today.slice(6));
 });

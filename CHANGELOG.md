@@ -5,7 +5,23 @@ versioning: minor for new features, patch for fixes. Each release is the git
 tag `v<version>` here and the image `ghcr.io/zoraz01/zorofin-companion:<version>`
 (plus `:latest`).
 
-## 0.3.0 (unreleased)
+## 0.4.0 (December 1, 2026)
+
+- `doctor`: a read-only command that reports, as JSON, how far a server's
+  Zorofin setup has got (Jellyfin, plugin, companion, connection, features)
+  and the next step. With a Jellyfin API key it adds `fit`: what Zorofin would
+  add to that server and where it would add little. Made for setup scripts and
+  AI assistants: `docker run --rm --network host
+  ghcr.io/zoraz01/zorofin-companion doctor`. It also reports whether Radarr and Sonarr
+  answer.
+- `recommendations`: AI picks include unwatched titles already in your
+  library and name themed Home rows; request picks are fresher and less
+  obvious, and double-check the release year. Pick reasons are no longer sent
+  to clients.
+- `webUi`: Requests can be browsed by genre, studio and network; Jellyfin's
+  own Live TV shortcut buttons are hidden on Home.
+
+## 0.3.0 (November 25, 2026)
 
 One-click installs on NAS app stores.
 

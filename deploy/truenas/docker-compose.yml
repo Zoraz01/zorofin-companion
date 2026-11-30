@@ -4,7 +4,7 @@
 # TrueNAS apps run as 568:568 ("apps"), which PUID/PGID match.
 services:
   zorofin-companion:
-    image: ghcr.io/zoraz01/zorofin-companion:0.3.0
+    image: ghcr.io/zoraz01/zorofin-companion:0.4.0
     restart: unless-stopped
     environment:
       PUID: "568"

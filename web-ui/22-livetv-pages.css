@@ -16,6 +16,23 @@
   --zoro-live-muted: rgba(232, 239, 235, .68);
 }
 
+/* Jellyfin's Home "Live TV" section opens with a row of plain shortcut buttons
+   (Programs, Guide, Channels, Recordings, Schedule, Series). Live TV has its own
+   place in the Zorofin navigation and recordings are off, so the buttons never
+   show. CSS only, so it holds even while Home scripts are still settling (the
+   Jellyfin iPhone app showed them between the plugin's rows). */
+.homeSectionsContainer .verticalSection:has(> [is="emby-scroller"] a.raised[href*="/livetv"]),
+.homeSectionsContainer .verticalSection:has(> .emby-scroller a.raised[href*="/livetv"]) {
+  display: none !important;
+}
+
+/* With the plugin's Home rows on, the whole native Live TV slot (shortcuts and
+   "On Now") gives way to the Live sports row, whatever classes Jellyfin left
+   on the slot. */
+html.zoro-plugin-home #homeTab .sections > div:has(a.raised[href*="/livetv"]):not(.zoroHomeRow):not(#zoroLiveEvents) {
+  display: none !important;
+}
+
 .zoroLiveTvHiddenControl[hidden],
 #itemDetailPage.zoro-live-tv-channel-detail .mainDetailButtons .zoroLiveTvHiddenControl[hidden],
 .skinHeader .headerTabs .zoroLiveTvHiddenControl[hidden] {

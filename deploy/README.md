@@ -57,7 +57,7 @@ App Store → **Custom Install** → Import (top right) → paste
 ## Updating
 
 Unraid uses `:latest`. The TrueNAS and CasaOS files pin a version
-(`:0.3.0`); change the tag to update. Releases and what changed:
+(`:0.4.0`); change the tag to update. Releases and what changed:
 [CHANGELOG.md](../CHANGELOG.md).
 
 ## Getting listed (maintainer notes)

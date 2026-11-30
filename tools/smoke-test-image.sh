@@ -44,3 +44,8 @@ check() {
 check 1000
 # Like Unraid: PUID/PGID 99:100 and a host folder (mode 700) owned by someone else.
 check 99 -e PUID=99 -e PGID=100 -v "$datadir:/data"
+# "doctor" runs without a secret or data folder and reports a phase.
+if ! docker run --rm "$image" doctor --jellyfin http://127.0.0.1:1 | grep -q '"phase": "no-jellyfin"'; then
+  echo "FAIL: doctor did not report a phase" >&2; exit 1
+fi
+echo "ok: $image doctor reports a phase"
