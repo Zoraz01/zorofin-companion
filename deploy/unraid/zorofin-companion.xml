@@ -5,7 +5,7 @@
   <Registry>https://github.com/Zoraz01/zorofin-companion/pkgs/container/zorofin-companion</Registry>
   <Network>bridge</Network>
   <Privileged>false</Privileged>
-  <Support>https://github.com/Zoraz01/zorofin-companion/issues</Support>
+  <Support>https://forums.unraid.net/topic/201486-support-zorofin-companion/</Support>
   <Project>https://github.com/Zoraz01/zorofin-companion</Project>
   <ReadMe>https://github.com/Zoraz01/zorofin-companion/blob/main/deploy/README.md</ReadMe>
   <Overview>Optional companion for the Zorofin Jellyfin plugin. Adds a Live TV guide with channel logos, live sports from your own channels, request alerts, recommendations, Pick Together (a group swipes on their phones and sees the titles everyone liked) and the Zorofin web look.&#xD;

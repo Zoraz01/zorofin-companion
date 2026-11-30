@@ -52,6 +52,7 @@ services:
             en_US: Settings, module data and the generated bridge secret
 
 x-casaos:
+  id: app.zorofin.companion
   architectures:
     - amd64
     - arm64
