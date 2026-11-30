@@ -1,0 +1,7 @@
+<?xml version="1.0"?>
+<CommunityApplications>
+  <Profile>Zorofin Companion: an optional companion container for the Zorofin plugin for Jellyfin. It adds a Live TV guide with channel logos, live sports from your own channels, request alerts, recommendations and Pick Together. Everything is set up from the Zorofin plugin's page in the Jellyfin Dashboard. Free and open source (AGPL-3.0). Not affiliated with the Jellyfin project. For help, use the Unraid forum support thread or GitHub Issues.</Profile>
+  <Icon>https://raw.githubusercontent.com/Zoraz01/zorofin-companion/main/web-ui/mark-512.png</Icon>
+  <WebPage>https://github.com/Zoraz01/zorofin-companion</WebPage>
+  <Forum>https://forums.unraid.net/topic/201486-support-zorofin-companion/</Forum>
+</CommunityApplications>
